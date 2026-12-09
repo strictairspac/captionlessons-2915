@@ -72,11 +72,12 @@ class Handler(BaseHTTPRequestHandler):
 
 class LimitedServer(ThreadingHTTPServer):
     daemon_threads = True
-    request_queue_size = 32
+    request_queue_size = 64
 
     def __init__(self, address, handler):
         from threading import BoundedSemaphore
-        self.slots = BoundedSemaphore(24)
+        # Sized for the promised 32-query burst with headroom for retries.
+        self.slots = BoundedSemaphore(40)
         super().__init__(address, handler)
 
     def process_request(self, request, address):

@@ -12,7 +12,35 @@ def expose(db, actor, generation, result):
     ids = list(dict.fromkeys(item["id"] for item in result["items"]))
     db.execute("INSERT INTO impressions(id,actor,generation,ids) VALUES (?,?,?,?)",
                (impression, actor, generation, dump(ids)))
+    # Lesson feedback is attributed to the lesson revision that was actually shown,
+    # so later course revisions never absorb completions earned on an older cut.
+    db.executemany("INSERT OR IGNORE INTO impression_items(impression,item,lesson_revision) VALUES (?,?,?)",
+                   [(impression, item["id"], item["revision"]) for item in result["items"]])
     return impression
+
+
+def completions(db, targets):
+    """Distinct learners who completed each lesson at the requested revision.
+
+    One learner contributes at most one unit even if they open or complete the
+    same lesson many times, so every learner carries equal weight in the route.
+    """
+    if not targets:
+        return {}
+    counts = {}
+    placeholders = ",".join("?" for _ in targets)
+    rows = db.execute(
+        "SELECT ii.item,ii.lesson_revision,COUNT(DISTINCT i.actor) AS learners "
+        "FROM responses AS r "
+        "JOIN impressions AS i ON i.id=r.impression "
+        "JOIN impression_items AS ii ON ii.impression=r.impression AND ii.item=r.item "
+        f"WHERE r.event='completed' AND ii.item IN ({placeholders}) "
+        "GROUP BY ii.item,ii.lesson_revision", (*targets,))
+    for row in rows:
+        item, revision = row["item"], row["lesson_revision"]
+        if targets.get(item) == revision:
+            counts[item] = row["learners"]
+    return counts
 
 
 def record(db, actor, payload):

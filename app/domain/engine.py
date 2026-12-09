@@ -22,6 +22,7 @@ def evaluate(query, records, policy, context):
     term = keyword(query.get('text', ''))
     lessons = active_lessons(records)
     progression, demonstrated = classify(context['actor'], day, records, lessons, policy)
+    completed = context.get('completed') or {}
     ranked, blocked = [], set()
     for lesson in lessons.values():
         skill = lesson['skill']
@@ -33,10 +34,13 @@ def evaluate(query, records, policy, context):
             blocked.update(state['blocked_by'])
             continue
         difficulty = policy['difficulty'][skill]
-        ranked.append((-match, -difficulty, lesson['minutes'], lesson['id'], lesson))
+        # Within the same match and difficulty band, prefer the lesson fewer
+        # distinct learners have already completed so attention stays balanced.
+        done = completed.get(lesson['id'], 0)
+        ranked.append((-match, -difficulty, done, lesson['minutes'], lesson['id'], lesson))
     ranked.sort()
     result, used_skills = [], set()
-    for _, difficulty, duration, _, lesson in ranked:
+    for _, difficulty, done, duration, _, lesson in ranked:
         skill = lesson['skill']
         if skill in used_skills or duration > minutes:
             continue
@@ -44,6 +48,7 @@ def evaluate(query, records, policy, context):
         minutes -= duration
         result.append({'id': lesson['id'], 'title': lesson['title'], 'skill': skill, 'asset': lesson['asset'],
                        'revision': lesson['revision'], 'minutes': duration, 'difficulty': -difficulty,
-                       'goal': progression[skill]})
+                       'completed_learners': done, 'goal': progression[skill]})
     return {'items': result, 'blocked_prerequisites': sorted(blocked), 'minutes_remaining': minutes,
-            'progression': progression, 'rubric_revision': policy['revision']}
+            'progression': progression, 'rubric_revision': policy['revision'],
+            'completed_learners': dict(completed)}

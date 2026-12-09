@@ -1,6 +1,7 @@
 from app.domain.contracts import DEMOS
 from app.domain.engine import evaluate
 from app.errors import BusinessError, Missing
+from app.feedback import completions
 from app.jsoncodec import dump, object_value
 from app.policies import get
 from app.postings import lookup
@@ -39,6 +40,12 @@ def live_search(db, query, actor):
     rows = checked_snapshot(db, current)
     policy = get(db, current["revision"])
     context = context_for(actor, current, query)
+    lessons = {body["id"]: body for _, _, body in rows
+               if body.get("kind") == "lesson" and body.get("published")}
+    # Read back completions keyed to the revision each lesson carries in this
+    # release; completions on superseded cuts stay with their old revision.
+    counts = completions(db, {item: body["revision"] for item, body in lessons.items()})
+    context["completed"] = {item: counts.get(item, 0) for item in lessons}
     label = query.get("text", "") or ""
     if isinstance(label, str):
         context["lexical_ids"] = lookup(db, current["generation"], label)
